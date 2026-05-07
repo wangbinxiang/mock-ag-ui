@@ -46,6 +46,7 @@ export async function startServer(partial: Partial<MockConfig> = {}): Promise<Se
             connections: [...conns].map((c) => c.describe()),
             threads: threads.snapshot(),
             scenarios: registry.list(),
+            lastRefreshAt: registry.lastRefreshAt,
           },
           null,
           2,
@@ -65,7 +66,9 @@ export async function startServer(partial: Partial<MockConfig> = {}): Promise<Se
   });
 
   await new Promise<void>((r) => http.listen(cfg.port, cfg.host, () => r()));
-  const url = `ws://${cfg.host}:${cfg.port}`;
+  const addr = http.address();
+  const actualPort = typeof addr === 'object' && addr ? addr.port : cfg.port;
+  const url = `ws://${cfg.host}:${actualPort}`;
   logger.info({ url, scenariosDir: cfg.scenariosDir }, 'mock-ag-ui listening');
 
   return {

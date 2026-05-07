@@ -32,14 +32,18 @@ export class Emitter {
     const chunks = opts.chunks ?? splitChunks(text, chunkBy);
 
     this.send({ type: 'TEXT_MESSAGE_START', messageId, role: 'assistant' });
-    for (let i = 0; i < chunks.length; i++) {
-      checkAbort(this.signal);
-      this.send({ type: 'TEXT_MESSAGE_CONTENT', messageId, delta: chunks[i] });
-      if (i < chunks.length - 1 && delay > 0) {
-        await sleep(delay, this.signal);
+    try {
+      for (let i = 0; i < chunks.length; i++) {
+        checkAbort(this.signal);
+        this.send({ type: 'TEXT_MESSAGE_CONTENT', messageId, delta: chunks[i] });
+        if (i < chunks.length - 1 && delay > 0) {
+          await sleep(delay, this.signal);
+        }
       }
+    } finally {
+      // Always close the message — clients should never see an unclosed START.
+      this.send({ type: 'TEXT_MESSAGE_END', messageId });
     }
-    this.send({ type: 'TEXT_MESSAGE_END', messageId });
   }
 
   raw(event: DownstreamEvent): void {

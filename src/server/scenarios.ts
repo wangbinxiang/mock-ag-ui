@@ -16,6 +16,8 @@ export class ScenarioRegistry {
   private files: string[] = [];
   private cache = new Map<string, Loaded>();
   private watcher?: FSWatcher;
+  /** Updated whenever the file list or any cache entry changes. Exposed via /__inspect for tests + ops. */
+  lastRefreshAt = 0;
 
   constructor(dir: string) {
     this.dir = resolve(dir);
@@ -30,17 +32,23 @@ export class ScenarioRegistry {
       return;
     }
     await this.refreshFileList();
-    this.watcher = chokidar.watch(this.dir, { ignoreInitial: true, depth: 0 });
-    this.watcher.on('add', () => this.refreshFileList());
-    this.watcher.on('unlink', (file) => {
+    const watcher = chokidar.watch(this.dir, { ignoreInitial: true, depth: 0 });
+    watcher.on('add', () => this.refreshFileList());
+    watcher.on('unlink', (file) => {
       this.cache.delete(basename(file));
       this.refreshFileList();
     });
-    this.watcher.on('change', (file) => {
+    watcher.on('change', (file) => {
       const f = basename(file);
       this.cache.delete(f);
+      this.lastRefreshAt = Date.now();
       logger.info({ file: f }, 'scenario invalidated');
     });
+    // Wait for chokidar's initial scan to complete, otherwise files added
+    // immediately after start() can race with the watcher startup and
+    // never fire 'add'.
+    await new Promise<void>((resolve) => watcher.once('ready', () => resolve()));
+    this.watcher = watcher;
   }
 
   async stop(): Promise<void> {
@@ -64,10 +72,12 @@ export class ScenarioRegistry {
     try {
       const entries = await readdir(this.dir);
       this.files = entries.filter((f) => /\.(ts|js|mjs)$/.test(f)).sort();
+      this.lastRefreshAt = Date.now();
       logger.debug({ count: this.files.length }, 'scenarios listed');
     } catch (err) {
       logger.warn({ err }, 'failed to list scenarios dir');
       this.files = [];
+      this.lastRefreshAt = Date.now();
     }
   }
 
